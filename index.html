@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>订单数据分析报告</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #fff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #1e40af;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(160deg, #e8eef5 0%, #f1f5f9 40%, #e0e7ff 100%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 20px;
+    }
+    .wrap { max-width: 520px; width: 100%; }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      text-align: center;
+      color: var(--primary);
+    }
+    p.lead {
+      font-size: 0.9rem;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: 28px;
+      line-height: 1.6;
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    a.card {
+      display: block;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      text-decoration: none;
+      color: inherit;
+      box-shadow: 0 1px 3px rgba(0,0,0,.06);
+      transition: transform .15s, box-shadow .15s;
+    }
+    a.card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(30,64,175,.12);
+      border-color: #c7d2fe;
+    }
+    .card h2 { font-size: 1.05rem; margin-bottom: 6px; color: var(--primary); }
+    .card p { font-size: 0.85rem; color: var(--muted); line-height: 1.5; }
+    .card .go { font-size: 0.8rem; color: #3b82f6; margin-top: 10px; font-weight: 600; }
+    footer {
+      margin-top: 32px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>订单数据分析报告</h1>
+    <p class="lead">数据已预置在页面中（由 <code>最终数据集.csv</code> 离线生成）。以下为 Part1 / Part2 入口。</p>
+    <div class="cards">
+      <a class="card" href="part1_report.html">
+        <h2>Part1 · 订单整体情况</h2>
+        <p>固定 25–26 趋势与自动过单率；其余模块为 2026 年切片；含 KPI、环形图、条形图与透视表（含合计行）。</p>
+        <div class="go">打开 Part1 →</div>
+      </a>
+      <a class="card" href="part2_report.html">
+        <h2>Part2 · 自定义月份分析</h2>
+        <p>按发货时间「开始年月—结束年月」筛选，合并统计；图表与表格与 Part1 同构。</p>
+        <div class="go">打开 Part2 →</div>
+      </a>
+    </div>
+    <footer>
+      图表依赖公网 CDN（Chart.js）。内网无外网时需将 JS 改为本地文件并一并上传。<br />
+      若部署到公网，请注意报表内为业务数据，请评估是否适合公开访问。
+    </footer>
+  </div>
+</body>
+</html>
