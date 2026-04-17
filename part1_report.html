@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Part1 订单总览</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #fff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #1e40af;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    h1 { font-size: 22px; margin-bottom: 8px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+    .toolbar {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 20px; padding: 12px 16px; background: var(--card);
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    .toolbar label { font-size: 14px; color: var(--muted); }
+    select {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+      font-size: 14px; min-width: 200px;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px; margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px;
+    }
+    .kpi .v { font-size: 24px; font-weight: 700; color: var(--primary); }
+    .kpi .l { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px; margin-bottom: 20px;
+    }
+    @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px;
+    }
+    .panel h2 { font-size: 15px; margin-bottom: 12px; font-weight: 600; }
+    .chart-s { height: 260px; position: relative; }
+    .donut-stack .panel { margin-bottom: 16px; }
+    .chart-wide { height: 380px; position: relative; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13px;
+    }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+    th { background: #f8fafc; font-weight: 600; }
+    .table-dept tbody tr:nth-child(even) { background: #f8fafc; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .table-wrap { overflow: auto; max-height: 420px; }
+    table tbody tr.tr-total td {
+      font-weight: 700;
+      border-top: 2px solid #64748b;
+      background: #f1f5f9;
+    }
+    table tbody tr.tr-total td.slash-total {
+      position: relative;
+      overflow: hidden;
+    }
+    table tbody tr.tr-total td.slash-total::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top right, transparent 45%, #64748b 45%, #64748b 46%, transparent 46%);
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    table tbody tr.tr-total td.slash-total strong {
+      position: relative;
+      z-index: 1;
+    }
+    .note {
+      font-size: 12px; color: var(--muted); margin-top: 16px;
+      padding: 12px; background: #fff; border-radius: 8px; border: 1px dashed var(--border);
+    }
+  </style>
+</head>
+<body>
+  <h1>Part1 · 订单整体情况</h1>
+  <p class="sub">数据：<code>最终数据集.csv</code> · 小组=<code>小组编号（审核）</code> · 单量=订单编号去重 · 备货量=备货数量（订单明细维度）求和 · <strong>仅「年月趋势」「月度自动过单率」</strong>为 2025–2026 全量；<strong>其余模块与 KPI</strong>均为 <strong>2026 年</strong></p>
+
+  <div class="toolbar">
+    <label for="team">小组编号（审核）</label>
+    <select id="team"></select>
+  </div>
+
+  <div class="kpi-row" id="kpi"></div>
+
+  <div class="panel">
+    <h2>25–26 年月趋势（柱形：单量 · 折线：备货量 · 左轴单量 · 右轴备货量）</h2>
+    <div class="chart-wide"><canvas id="chartTrend"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <h2>月度自动过单率（自动过单率 = 当月自动过单单量 ÷ 当月总单量；自动过单以「过单方式 = 自动过单」计）</h2>
+    <div class="chart-wide"><canvas id="chartAutoRate"></canvas></div>
+  </div>
+
+  <div class="donut-stack">
+    <div class="panel"><h2>自动过单情况（过单方式 · 2026年）</h2><div class="chart-s"><canvas id="d1"></canvas></div></div>
+    <div class="panel"><h2>是否特价（2026年）</h2><div class="chart-s"><canvas id="d2"></canvas></div></div>
+    <div class="panel"><h2>是否直签（2026年）</h2><div class="chart-s"><canvas id="d3"></canvas></div></div>
+  </div>
+
+  <div class="panel" style="margin-bottom:20px;">
+    <h2>发货方式分布（横向条形图 · 单量 · 2026年）</h2>
+    <div class="chart-wide"><canvas id="chartShip"></canvas></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>产品条线（2026 · 单量占比列热力）</h2>
+      <div class="table-wrap"><table id="tbLine"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>产品分类（2026 · 单量占比列热力）</h2>
+      <div class="table-wrap"><table id="tbCat"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:20px;">
+    <h2>末级部门（2026 · 负责人取该部门 26 年单量最高的审核商务 · 按负责人分组排序 · 占比热力按人分色系、组内相对强度）</h2>
+    <div class="table-wrap"><table id="tbDept" class="table-dept"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="note">
+    「年月趋势」「月度自动过单率」为 <strong>2025–2026 各月</strong>；其余图表与 KPI 均为 <strong>2026 年</strong>。环形图与条形图含数据标签（单量+占比）。重新生成：<code>python build_part1_report.py</code>。
+  </div>
+
+  <script>
+    if (typeof ChartDataLabels !== "undefined") {
+      Chart.register(ChartDataLabels);
+    }
+
+    const PAYLOAD = {"小组3": {"kpi": {"orders_26": 4225, "qty_26": 5258.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1878, "orders_auto": 1293, "auto_rate": 0.6884984025559105, "qty": 2037.0}, {"year": 2025, "month": 2, "orders": 958, "orders_auto": 637, "auto_rate": 0.6649269311064718, "qty": 1399.0}, {"year": 2025, "month": 3, "orders": 2138, "orders_auto": 1448, "auto_rate": 0.6772684752104771, "qty": 2563.0}, {"year": 2025, "month": 4, "orders": 2177, "orders_auto": 1321, "auto_rate": 0.6067983463481855, "qty": 3307.0}, {"year": 2025, "month": 5, "orders": 1843, "orders_auto": 1000, "auto_rate": 0.5425935973955507, "qty": 3710.0}, {"year": 2025, "month": 6, "orders": 2211, "orders_auto": 1640, "auto_rate": 0.741745816372682, "qty": 3634.0}, {"year": 2025, "month": 7, "orders": 2433, "orders_auto": 1868, "auto_rate": 0.7677764077270859, "qty": 2946.0}, {"year": 2025, "month": 8, "orders": 2325, "orders_auto": 1766, "auto_rate": 0.7595698924731182, "qty": 4175.0}, {"year": 2025, "month": 9, "orders": 2762, "orders_auto": 2035, "auto_rate": 0.7367849384503983, "qty": 3526.0}, {"year": 2025, "month": 10, "orders": 2053, "orders_auto": 1524, "auto_rate": 0.7423283000487092, "qty": 2432.0}, {"year": 2025, "month": 11, "orders": 3377, "orders_auto": 2010, "auto_rate": 0.595202842759846, "qty": 4620.0}, {"year": 2025, "month": 12, "orders": 4186, "orders_auto": 2467, "auto_rate": 0.5893454371715241, "qty": 6225.0}, {"year": 2026, "month": 1, "orders": 2064, "orders_auto": 1393, "auto_rate": 0.6749031007751938, "qty": 2482.0}, {"year": 2026, "month": 2, "orders": 539, "orders_auto": 360, "auto_rate": 0.6679035250463822, "qty": 750.0}, {"year": 2026, "month": 3, "orders": 1427, "orders_auto": 982, "auto_rate": 0.6881569726699369, "qty": 1839.0}, {"year": 2026, "month": 4, "orders": 195, "orders_auto": 172, "auto_rate": 0.882051282051282, "qty": 187.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 2907}, {"name": "人工审批过单", "value": 1318}], "donut_special": [{"name": "非特价订单", "value": 3444}, {"name": "特价订单", "value": 781}], "donut_direct": [{"name": "渠道订单", "value": 4222}, {"name": "直签订单", "value": 3}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 3565}, {"name": "线上发货", "value": 568}, {"name": "线下发货", "value": 92}], "table_line": [{"dim": "信创端", "orders": 3774, "order_pct": 0.8932544378698225, "qty": 4697.0, "qty_pct": 0.893305439330544}, {"dim": "WPS365公有云", "orders": 385, "order_pct": 0.09112426035502959, "qty": 503.0, "qty_pct": 0.09566375047546595}, {"dim": "Win端", "orders": 39, "order_pct": 0.009230769230769232, "qty": 36.0, "qty_pct": 0.006846709775580068}, {"dim": "私有云单品", "orders": 21, "order_pct": 0.004970414201183432, "qty": 14.0, "qty_pct": 0.0026626093571700264}, {"dim": "其他软件", "orders": 7, "order_pct": 0.0016568047337278107, "qty": 7.0, "qty_pct": 0.0013313046785850132}, {"dim": "WPS365私有云", "orders": 1, "order_pct": 0.00023668639053254438, "qty": 1.0, "qty_pct": 0.0001901863826550019}], "table_cat": [{"dim": "XC", "orders": 2379, "order_pct": 0.563076923076923, "qty": 3005.0, "qty_pct": 0.5715100798782807}, {"dim": "数科", "orders": 1400, "order_pct": 0.33136094674556216, "qty": 1698.0, "qty_pct": 0.32293647774819323}, {"dim": "非XC", "orders": 447, "order_pct": 0.10579881656804734, "qty": 555.0, "qty_pct": 0.10555344237352605}], "table_dept": [{"dept": "四川区", "owner": "寇艳莉", "orders": 1053, "order_pct": 0.24923076923076923, "qty": 1701.0, "qty_pct": 0.32350703689615823}, {"dept": "贵州区", "owner": "寇艳莉", "orders": 593, "order_pct": 0.14035502958579882, "qty": 732.0, "qty_pct": 0.13921643210346138}, {"dept": "川渝国企销售组", "owner": "寇艳莉", "orders": 429, "order_pct": 0.10153846153846154, "qty": 201.0, "qty_pct": 0.038227462913655384}, {"dept": "西南国企销售组", "owner": "寇艳莉", "orders": 292, "order_pct": 0.06911242603550295, "qty": 219.0, "qty_pct": 0.04165081780144542}, {"dept": "西藏区", "owner": "寇艳莉", "orders": 171, "order_pct": 0.04047337278106509, "qty": 170.0, "qty_pct": 0.032331685051350326}, {"dept": "企业西南区", "owner": "寇艳莉", "orders": 56, "order_pct": 0.013254437869822486, "qty": 12.0, "qty_pct": 0.002282236591860023}, {"dept": "川渝金融销售组", "owner": "寇艳莉", "orders": 45, "order_pct": 0.010650887573964497, "qty": 11.0, "qty_pct": 0.0020920502092050207}, {"dept": "西南金融销售组", "owner": "寇艳莉", "orders": 7, "order_pct": 0.0016568047337278107, "qty": 2.0, "qty_pct": 0.0003803727653100038}, {"dept": "新疆区", "owner": "胡晓", "orders": 737, "order_pct": 0.17443786982248521, "qty": 890.0, "qty_pct": 0.1692658805629517}, {"dept": "浙江区", "owner": "胡晓", "orders": 411, "order_pct": 0.09727810650887574, "qty": 900.0, "qty_pct": 0.17116774438950172}, {"dept": "江苏区", "owner": "胡晓", "orders": 280, "order_pct": 0.06627218934911243, "qty": 269.0, "qty_pct": 0.051160136934195515}, {"dept": "安徽区", "owner": "胡晓", "orders": 151, "order_pct": 0.0357396449704142, "qty": 151.0, "qty_pct": 0.028718143780905286}]}, "小组1": {"kpi": {"orders_26": 3278, "qty_26": 4265.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1692, "orders_auto": 977, "auto_rate": 0.5774231678486997, "qty": 1574.0}, {"year": 2025, "month": 2, "orders": 893, "orders_auto": 479, "auto_rate": 0.5363941769316909, "qty": 646.0}, {"year": 2025, "month": 3, "orders": 1872, "orders_auto": 1066, "auto_rate": 0.5694444444444444, "qty": 1617.0}, {"year": 2025, "month": 4, "orders": 1704, "orders_auto": 798, "auto_rate": 0.46830985915492956, "qty": 1438.0}, {"year": 2025, "month": 5, "orders": 1580, "orders_auto": 662, "auto_rate": 0.4189873417721519, "qty": 1470.0}, {"year": 2025, "month": 6, "orders": 2020, "orders_auto": 895, "auto_rate": 0.4430693069306931, "qty": 2081.0}, {"year": 2025, "month": 7, "orders": 1770, "orders_auto": 1119, "auto_rate": 0.6322033898305085, "qty": 2400.0}, {"year": 2025, "month": 8, "orders": 1727, "orders_auto": 1125, "auto_rate": 0.6514186450492183, "qty": 1692.0}, {"year": 2025, "month": 9, "orders": 2481, "orders_auto": 1558, "auto_rate": 0.6279725916968965, "qty": 3378.0}, {"year": 2025, "month": 10, "orders": 1791, "orders_auto": 1263, "auto_rate": 0.7051926298157454, "qty": 1915.0}, {"year": 2025, "month": 11, "orders": 2479, "orders_auto": 1647, "auto_rate": 0.6643807987091569, "qty": 2413.0}, {"year": 2025, "month": 12, "orders": 3362, "orders_auto": 1989, "auto_rate": 0.5916121356335514, "qty": 3563.0}, {"year": 2026, "month": 1, "orders": 1479, "orders_auto": 969, "auto_rate": 0.6551724137931034, "qty": 1689.0}, {"year": 2026, "month": 2, "orders": 452, "orders_auto": 273, "auto_rate": 0.6039823008849557, "qty": 476.0}, {"year": 2026, "month": 3, "orders": 1177, "orders_auto": 693, "auto_rate": 0.5887850467289719, "qty": 1989.0}, {"year": 2026, "month": 4, "orders": 170, "orders_auto": 134, "auto_rate": 0.788235294117647, "qty": 111.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 2069}, {"name": "人工审批过单", "value": 1209}], "donut_special": [{"name": "非特价订单", "value": 2720}, {"name": "特价订单", "value": 558}], "donut_direct": [{"name": "渠道订单", "value": 3274}, {"name": "直签订单", "value": 4}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 1984}, {"name": "线上发货", "value": 1145}, {"name": "线下发货", "value": 150}], "table_line": [{"dim": "信创端", "orders": 2653, "order_pct": 0.8093349603416717, "qty": 3498.0, "qty_pct": 0.8201641266119578}, {"dim": "WPS365公有云", "orders": 403, "order_pct": 0.12294081757169005, "qty": 680.0, "qty_pct": 0.15943728018757328}, {"dim": "Win端", "orders": 159, "order_pct": 0.04850518608907871, "qty": 42.0, "qty_pct": 0.00984759671746776}, {"dim": "其他软件", "orders": 30, "order_pct": 0.009151921903599756, "qty": 13.0, "qty_pct": 0.0030480656506447833}, {"dim": "私有云单品", "orders": 21, "order_pct": 0.006406345332519829, "qty": 13.0, "qty_pct": 0.0030480656506447833}, {"dim": "WPS365私有云", "orders": 15, "order_pct": 0.004575960951799878, "qty": 19.0, "qty_pct": 0.004454865181711606}], "table_cat": [{"dim": "XC", "orders": 1778, "order_pct": 0.5424039048200122, "qty": 2117.0, "qty_pct": 0.49636576787807735}, {"dim": "数科", "orders": 881, "order_pct": 0.2687614399023795, "qty": 1386.0, "qty_pct": 0.3249706916764361}, {"dim": "非XC", "orders": 620, "order_pct": 0.18913971934106164, "qty": 762.0, "qty_pct": 0.17866354044548652}], "table_dept": [{"dept": "教育销售华南组", "owner": "许华英", "orders": 248, "order_pct": 0.07565588773642465, "qty": 133.0, "qty_pct": 0.03118405627198124}, {"dept": "分销渠道", "owner": "许华英", "orders": 236, "order_pct": 0.07199511897498474, "qty": 15.0, "qty_pct": 0.0035169988276670576}, {"dept": "教育销售华中组", "owner": "许华英", "orders": 222, "order_pct": 0.0677242220866382, "qty": 81.0, "qty_pct": 0.01899179366940211}, {"dept": "教育销售华北组", "owner": "许华英", "orders": 200, "order_pct": 0.06101281269066504, "qty": 43.0, "qty_pct": 0.010082063305978897}, {"dept": "政法业务", "owner": "许华英", "orders": 192, "order_pct": 0.05857230018303844, "qty": 221.0, "qty_pct": 0.051817116060961316}, {"dept": "西北国企销售二组", "owner": "许华英", "orders": 134, "order_pct": 0.04087858450274558, "qty": 46.0, "qty_pct": 0.01078546307151231}, {"dept": "教育销售北京组", "owner": "许华英", "orders": 118, "order_pct": 0.03599755948749237, "qty": 95.0, "qty_pct": 0.022274325908558032}, {"dept": "西北国企销售一组", "owner": "许华英", "orders": 108, "order_pct": 0.03294691885295912, "qty": 62.0, "qty_pct": 0.014536928487690504}, {"dept": "部委四组", "owner": "许华英", "orders": 81, "order_pct": 0.02471018913971934, "qty": 88.0, "qty_pct": 0.02063305978898007}, {"dept": "部委三组", "owner": "许华英", "orders": 77, "order_pct": 0.02348993288590604, "qty": 87.0, "qty_pct": 0.020398593200468933}, {"dept": "教育销售广东组", "owner": "许华英", "orders": 74, "order_pct": 0.022574740695546065, "qty": 307.0, "qty_pct": 0.07198124267291911}, {"dept": "教育销售东北组", "owner": "许华英", "orders": 46, "order_pct": 0.014032946918852958, "qty": 11.0, "qty_pct": 0.002579132473622509}, {"dept": "西北金融销售组", "owner": "许华英", "orders": 16, "order_pct": 0.004881025015253203, "qty": 5.0, "qty_pct": 0.0011723329425556857}, {"dept": "民企协销组", "owner": "许华英", "orders": 10, "order_pct": 0.003050640634533252, "qty": 0.0, "qty_pct": 0.0}, {"dept": "教育销售东区二组", "owner": "许华英", "orders": 6, "order_pct": 0.0018303843807199512, "qty": 2.0, "qty_pct": 0.0004689331770222743}, {"dept": "分销渠道运营组", "owner": "许华英", "orders": 3, "order_pct": 0.0009151921903599756, "qty": 2.0, "qty_pct": 0.0004689331770222743}, {"dept": "消费销售南区组", "owner": "许华英", "orders": 2, "order_pct": 0.0006101281269066504, "qty": 0.0, "qty_pct": 0.0}, {"dept": "线上商业化组", "owner": "许华英", "orders": 2, "order_pct": 0.0006101281269066504, "qty": 0.0, "qty_pct": 0.0}, {"dept": "分销渠道发展组", "owner": "许华英", "orders": 1, "order_pct": 0.0003050640634533252, "qty": 0.0, "qty_pct": 0.0}, {"dept": "民企业务部", "owner": "许华英", "orders": 1, "order_pct": 0.0003050640634533252, "qty": 0.0, "qty_pct": 0.0}, {"dept": "西北金融销售组（旧）", "owner": "许华英", "orders": 1, "order_pct": 0.0003050640634533252, "qty": 0.0, "qty_pct": 0.0}, {"dept": "山西区", "owner": "锅欣怡", "orders": 300, "order_pct": 0.09151921903599756, "qty": 323.0, "qty_pct": 0.07573270808909731}, {"dept": "河北区", "owner": "锅欣怡", "orders": 299, "order_pct": 0.09121415497254423, "qty": 469.0, "qty_pct": 0.10996483001172333}, {"dept": "甘肃区", "owner": "锅欣怡", "orders": 210, "order_pct": 0.06406345332519829, "qty": 1373.0, "qty_pct": 0.3219226260257913}, {"dept": "陕西区", "owner": "锅欣怡", "orders": 195, "order_pct": 0.05948749237339841, "qty": 227.0, "qty_pct": 0.05322391559202814}, {"dept": "山东区", "owner": "锅欣怡", "orders": 162, "order_pct": 0.04942037827943868, "qty": 299.0, "qty_pct": 0.07010550996483002}, {"dept": "天津区", "owner": "锅欣怡", "orders": 140, "order_pct": 0.04270896888346553, "qty": 178.0, "qty_pct": 0.04173505275498241}, {"dept": "宁夏区", "owner": "锅欣怡", "orders": 137, "order_pct": 0.04179377669310555, "qty": 141.0, "qty_pct": 0.03305978898007034}, {"dept": "青海区", "owner": "锅欣怡", "orders": 57, "order_pct": 0.017388651616839536, "qty": 57.0, "qty_pct": 0.013364595545134817}]}, "小组4": {"kpi": {"orders_26": 2697, "qty_26": 3159.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1365, "orders_auto": 733, "auto_rate": 0.536996336996337, "qty": 1552.0}, {"year": 2025, "month": 2, "orders": 665, "orders_auto": 393, "auto_rate": 0.5909774436090226, "qty": 1076.0}, {"year": 2025, "month": 3, "orders": 1400, "orders_auto": 849, "auto_rate": 0.6064285714285714, "qty": 1369.0}, {"year": 2025, "month": 4, "orders": 1432, "orders_auto": 697, "auto_rate": 0.486731843575419, "qty": 2218.0}, {"year": 2025, "month": 5, "orders": 1163, "orders_auto": 591, "auto_rate": 0.5081685296646603, "qty": 1269.0}, {"year": 2025, "month": 6, "orders": 1209, "orders_auto": 661, "auto_rate": 0.5467328370554178, "qty": 1329.0}, {"year": 2025, "month": 7, "orders": 1452, "orders_auto": 1004, "auto_rate": 0.6914600550964187, "qty": 1325.0}, {"year": 2025, "month": 8, "orders": 1354, "orders_auto": 839, "auto_rate": 0.619645494830133, "qty": 1167.0}, {"year": 2025, "month": 9, "orders": 2136, "orders_auto": 1320, "auto_rate": 0.6179775280898876, "qty": 2193.0}, {"year": 2025, "month": 10, "orders": 1626, "orders_auto": 951, "auto_rate": 0.584870848708487, "qty": 1632.0}, {"year": 2025, "month": 11, "orders": 1964, "orders_auto": 1294, "auto_rate": 0.6588594704684317, "qty": 1564.0}, {"year": 2025, "month": 12, "orders": 2772, "orders_auto": 1659, "auto_rate": 0.5984848484848485, "qty": 2932.0}, {"year": 2026, "month": 1, "orders": 1163, "orders_auto": 799, "auto_rate": 0.6870163370593293, "qty": 962.0}, {"year": 2026, "month": 2, "orders": 313, "orders_auto": 232, "auto_rate": 0.7412140575079872, "qty": 237.0}, {"year": 2026, "month": 3, "orders": 1110, "orders_auto": 690, "auto_rate": 0.6216216216216216, "qty": 1894.0}, {"year": 2026, "month": 4, "orders": 111, "orders_auto": 97, "auto_rate": 0.8738738738738738, "qty": 66.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 1818}, {"name": "人工审批过单", "value": 879}], "donut_special": [{"name": "非特价订单", "value": 2449}, {"name": "特价订单", "value": 248}], "donut_direct": [{"name": "渠道订单", "value": 2687}, {"name": "直签订单", "value": 10}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 1438}, {"name": "线上发货", "value": 848}, {"name": "线下发货", "value": 411}], "table_line": [{"dim": "信创端", "orders": 2386, "order_pct": 0.8846866889136077, "qty": 3001.0, "qty_pct": 0.9499841722063944}, {"dim": "WPS365公有云", "orders": 224, "order_pct": 0.08305524657026325, "qty": 137.0, "qty_pct": 0.04336815447926559}, {"dim": "Win端", "orders": 67, "order_pct": 0.024842417500926955, "qty": 8.0, "qty_pct": 0.0025324469768914213}, {"dim": "私有云单品", "orders": 10, "order_pct": 0.0037078235076010383, "qty": 7.0, "qty_pct": 0.0022158911047799935}, {"dim": "其他软件", "orders": 8, "order_pct": 0.0029662588060808304, "qty": 6.0, "qty_pct": 0.001899335232668566}, {"dim": "WPS365私有云", "orders": 3, "order_pct": 0.0011123470522803114, "qty": 0.0, "qty_pct": 0.0}], "table_cat": [{"dim": "XC", "orders": 2126, "order_pct": 0.7882832777159807, "qty": 2839.0, "qty_pct": 0.8987021209243431}, {"dim": "非XC", "orders": 310, "order_pct": 0.11494252873563218, "qty": 156.0, "qty_pct": 0.04938271604938271}, {"dim": "数科", "orders": 261, "order_pct": 0.0967741935483871, "qty": 164.0, "qty_pct": 0.051915163026274136}], "table_dept": [{"dept": "教育销售西南组", "owner": "崔雨晴", "orders": 309, "order_pct": 0.11457174638487208, "qty": 83.0, "qty_pct": 0.026274137385248496}, {"dept": "教育销售西北组", "owner": "崔雨晴", "orders": 236, "order_pct": 0.0875046347793845, "qty": 66.0, "qty_pct": 0.020892687559354226}, {"dept": "特种业务", "owner": "崔雨晴", "orders": 218, "order_pct": 0.08083055246570263, "qty": 477.0, "qty_pct": 0.150997150997151}, {"dept": "教育销售东区一组", "owner": "崔雨晴", "orders": 217, "order_pct": 0.08045977011494253, "qty": 43.0, "qty_pct": 0.01361190250079139}, {"dept": "广东大客销售组", "owner": "崔雨晴", "orders": 86, "order_pct": 0.03188728216536893, "qty": 21.0, "qty_pct": 0.006647673314339981}, {"dept": "教育销售东区二组", "owner": "崔雨晴", "orders": 83, "order_pct": 0.030774935113088618, "qty": 15.0, "qty_pct": 0.004748338081671415}, {"dept": "上海大客销售组", "owner": "崔雨晴", "orders": 66, "order_pct": 0.024471635150166853, "qty": 9.0, "qty_pct": 0.002849002849002849}, {"dept": "教育业务部", "owner": "崔雨晴", "orders": 1, "order_pct": 0.0003707823507601038, "qty": 0.0, "qty_pct": 0.0}, {"dept": "广东区", "owner": "陈晨", "orders": 635, "order_pct": 0.23544679273266592, "qty": 681.0, "qty_pct": 0.21557454890788225}, {"dept": "广西区", "owner": "陈晨", "orders": 408, "order_pct": 0.15127919911012236, "qty": 613.0, "qty_pct": 0.19404874960430515}, {"dept": "海南区", "owner": "陈晨", "orders": 236, "order_pct": 0.0875046347793845, "qty": 245.0, "qty_pct": 0.07755618866729978}, {"dept": "福建区", "owner": "陈晨", "orders": 200, "order_pct": 0.07415647015202076, "qty": 904.0, "qty_pct": 0.2861665083887306}, {"dept": "政务大湾区", "owner": "陈晨", "orders": 2, "order_pct": 0.0007415647015202076, "qty": 2.0, "qty_pct": 0.0006331117442228553}]}, "其他": {"kpi": {"orders_26": 2968, "qty_26": 2676.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1634, "orders_auto": 930, "auto_rate": 0.5691554467564259, "qty": 1617.0}, {"year": 2025, "month": 2, "orders": 758, "orders_auto": 439, "auto_rate": 0.579155672823219, "qty": 716.0}, {"year": 2025, "month": 3, "orders": 1653, "orders_auto": 958, "auto_rate": 0.5795523290986085, "qty": 1800.0}, {"year": 2025, "month": 4, "orders": 1584, "orders_auto": 782, "auto_rate": 0.4936868686868687, "qty": 1712.0}, {"year": 2025, "month": 5, "orders": 1390, "orders_auto": 586, "auto_rate": 0.42158273381294964, "qty": 1426.0}, {"year": 2025, "month": 6, "orders": 1635, "orders_auto": 1029, "auto_rate": 0.6293577981651376, "qty": 1653.0}, {"year": 2025, "month": 7, "orders": 1548, "orders_auto": 1130, "auto_rate": 0.7299741602067183, "qty": 1652.0}, {"year": 2025, "month": 8, "orders": 1540, "orders_auto": 1043, "auto_rate": 0.6772727272727272, "qty": 1452.0}, {"year": 2025, "month": 9, "orders": 1629, "orders_auto": 1014, "auto_rate": 0.6224677716390423, "qty": 1466.0}, {"year": 2025, "month": 10, "orders": 1388, "orders_auto": 1069, "auto_rate": 0.7701729106628242, "qty": 1253.0}, {"year": 2025, "month": 11, "orders": 1523, "orders_auto": 941, "auto_rate": 0.6178594878529219, "qty": 1457.0}, {"year": 2025, "month": 12, "orders": 2016, "orders_auto": 1427, "auto_rate": 0.7078373015873016, "qty": 1877.0}, {"year": 2026, "month": 1, "orders": 1311, "orders_auto": 976, "auto_rate": 0.7444698703279939, "qty": 1143.0}, {"year": 2026, "month": 2, "orders": 438, "orders_auto": 293, "auto_rate": 0.6689497716894978, "qty": 409.0}, {"year": 2026, "month": 3, "orders": 1051, "orders_auto": 819, "auto_rate": 0.7792578496669839, "qty": 979.0}, {"year": 2026, "month": 4, "orders": 168, "orders_auto": 134, "auto_rate": 0.7976190476190477, "qty": 145.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 2222}, {"name": "人工审批过单", "value": 746}], "donut_special": [{"name": "非特价订单", "value": 2733}, {"name": "特价订单", "value": 235}], "donut_direct": [{"name": "渠道订单", "value": 2954}, {"name": "直签订单", "value": 14}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 2246}, {"name": "线上发货", "value": 631}, {"name": "线下发货", "value": 92}], "table_line": [{"dim": "信创端", "orders": 2468, "order_pct": 0.8315363881401617, "qty": 2497.0, "qty_pct": 0.9331091180866966}, {"dim": "WPS365公有云", "orders": 399, "order_pct": 0.13443396226415094, "qty": 134.0, "qty_pct": 0.05007473841554559}, {"dim": "Win端", "orders": 66, "order_pct": 0.02223719676549865, "qty": 25.0, "qty_pct": 0.009342301943198805}, {"dim": "私有云单品", "orders": 27, "order_pct": 0.009097035040431268, "qty": 11.0, "qty_pct": 0.004110612855007474}, {"dim": "其他软件", "orders": 9, "order_pct": 0.003032345013477089, "qty": 9.0, "qty_pct": 0.0033632286995515697}], "table_cat": [{"dim": "XC", "orders": 1465, "order_pct": 0.49359838274932616, "qty": 1495.0, "qty_pct": 0.5586696562032885}, {"dim": "数科", "orders": 1007, "order_pct": 0.3392857142857143, "qty": 1006.0, "qty_pct": 0.3759342301943199}, {"dim": "非XC", "orders": 497, "order_pct": 0.16745283018867924, "qty": 175.0, "qty_pct": 0.06539611360239163}], "table_dept": [{"dept": "华北国企销售组", "owner": "兰海霞", "orders": 105, "order_pct": 0.03537735849056604, "qty": 36.0, "qty_pct": 0.013452914798206279}, {"dept": "湖南区", "owner": "王岩", "orders": 1055, "order_pct": 0.3554582210242588, "qty": 1141.0, "qty_pct": 0.4263826606875934}, {"dept": "湖北区", "owner": "王岩", "orders": 828, "order_pct": 0.27897574123989216, "qty": 965.0, "qty_pct": 0.36061285500747386}, {"dept": "北京区", "owner": "赵美娟", "orders": 340, "order_pct": 0.11455525606469003, "qty": 405.0, "qty_pct": 0.15134529147982062}, {"dept": "环京国企销售一组", "owner": "赵美娟", "orders": 297, "order_pct": 0.10006738544474393, "qty": 28.0, "qty_pct": 0.01046337817638266}, {"dept": "环京国企销售二组", "owner": "赵美娟", "orders": 162, "order_pct": 0.0545822102425876, "qty": 48.0, "qty_pct": 0.017937219730941704}, {"dept": "环京金融销售组", "owner": "赵美娟", "orders": 112, "order_pct": 0.03773584905660377, "qty": 35.0, "qty_pct": 0.013079222720478326}, {"dept": "科技互联网销售北区组", "owner": "赵美娟", "orders": 30, "order_pct": 0.010107816711590296, "qty": 12.0, "qty_pct": 0.004484304932735426}, {"dept": "科技互联网销售东区组", "owner": "赵美娟", "orders": 9, "order_pct": 0.003032345013477089, "qty": 0.0, "qty_pct": 0.0}, {"dept": "企业西南区", "owner": "赵美娟", "orders": 8, "order_pct": 0.0026954177897574125, "qty": 0.0, "qty_pct": 0.0}, {"dept": "民企协销组", "owner": "赵美娟", "orders": 4, "order_pct": 0.0013477088948787063, "qty": 0.0, "qty_pct": 0.0}, {"dept": "数字化产品", "owner": "赵美娟", "orders": 3, "order_pct": 0.0010107816711590297, "qty": 1.0, "qty_pct": 0.0003736920777279522}, {"dept": "科技互联网销售南区组", "owner": "赵美娟", "orders": 3, "order_pct": 0.0010107816711590297, "qty": 0.0, "qty_pct": 0.0}, {"dept": "企业区域营销部", "owner": "赵美娟", "orders": 2, "order_pct": 0.0006738544474393531, "qty": 0.0, "qty_pct": 0.0}, {"dept": "政务京鲁区", "owner": "赵美娟", "orders": 2, "order_pct": 0.0006738544474393531, "qty": 2.0, "qty_pct": 0.0007473841554559044}, {"dept": "政务大湾区", "owner": "赵美娟", "orders": 2, "order_pct": 0.0006738544474393531, "qty": 3.0, "qty_pct": 0.0011210762331838565}, {"dept": "民企业务部", "owner": "赵美娟", "orders": 2, "order_pct": 0.0006738544474393531, "qty": 0.0, "qty_pct": 0.0}, {"dept": "企业渠道拓展组", "owner": "赵美娟", "orders": 1, "order_pct": 0.00033692722371967657, "qty": 0.0, "qty_pct": 0.0}, {"dept": "分销渠道运营组", "owner": "赵美娟", "orders": 1, "order_pct": 0.00033692722371967657, "qty": 0.0, "qty_pct": 0.0}, {"dept": "民企行业策略", "owner": "赵美娟", "orders": 1, "order_pct": 0.00033692722371967657, "qty": 0.0, "qty_pct": 0.0}, {"dept": "消费销售南区组", "owner": "赵美娟", "orders": 1, "order_pct": 0.00033692722371967657, "qty": 0.0, "qty_pct": 0.0}]}, "小组2": {"kpi": {"orders_26": 2919, "qty_26": 3833.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1120, "orders_auto": 818, "auto_rate": 0.7303571428571428, "qty": 925.0}, {"year": 2025, "month": 2, "orders": 724, "orders_auto": 576, "auto_rate": 0.7955801104972375, "qty": 587.0}, {"year": 2025, "month": 3, "orders": 2153, "orders_auto": 1686, "auto_rate": 0.7830933581049698, "qty": 2179.0}, {"year": 2025, "month": 4, "orders": 1683, "orders_auto": 948, "auto_rate": 0.5632798573975044, "qty": 1787.0}, {"year": 2025, "month": 5, "orders": 972, "orders_auto": 419, "auto_rate": 0.43106995884773663, "qty": 776.0}, {"year": 2025, "month": 6, "orders": 1369, "orders_auto": 723, "auto_rate": 0.5281227173119065, "qty": 1213.0}, {"year": 2025, "month": 7, "orders": 1374, "orders_auto": 902, "auto_rate": 0.6564774381368268, "qty": 1120.0}, {"year": 2025, "month": 8, "orders": 1155, "orders_auto": 838, "auto_rate": 0.7255411255411255, "qty": 980.0}, {"year": 2025, "month": 9, "orders": 1681, "orders_auto": 1130, "auto_rate": 0.6722189173111244, "qty": 1672.0}, {"year": 2025, "month": 10, "orders": 1296, "orders_auto": 927, "auto_rate": 0.7152777777777778, "qty": 1444.0}, {"year": 2025, "month": 11, "orders": 1958, "orders_auto": 1409, "auto_rate": 0.719611848825332, "qty": 3538.0}, {"year": 2025, "month": 12, "orders": 2496, "orders_auto": 1305, "auto_rate": 0.5228365384615384, "qty": 4984.0}, {"year": 2026, "month": 1, "orders": 1128, "orders_auto": 721, "auto_rate": 0.6391843971631206, "qty": 1617.0}, {"year": 2026, "month": 2, "orders": 441, "orders_auto": 259, "auto_rate": 0.5873015873015873, "qty": 1136.0}, {"year": 2026, "month": 3, "orders": 1210, "orders_auto": 827, "auto_rate": 0.6834710743801653, "qty": 965.0}, {"year": 2026, "month": 4, "orders": 140, "orders_auto": 73, "auto_rate": 0.5214285714285715, "qty": 115.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 1880}, {"name": "人工审批过单", "value": 1039}], "donut_special": [{"name": "非特价订单", "value": 2330}, {"name": "特价订单", "value": 589}], "donut_direct": [{"name": "渠道订单", "value": 2918}, {"name": "直签订单", "value": 1}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 1779}, {"name": "线上发货", "value": 1039}, {"name": "线下发货", "value": 103}], "table_line": [{"dim": "信创端", "orders": 2483, "order_pct": 0.8506337786913326, "qty": 3531.0, "qty_pct": 0.9212105400469606}, {"dim": "WPS365公有云", "orders": 328, "order_pct": 0.11236724905789654, "qty": 243.0, "qty_pct": 0.0633968171145317}, {"dim": "Win端", "orders": 78, "order_pct": 0.02672147995889003, "qty": 47.0, "qty_pct": 0.012261935820506132}, {"dim": "其他软件", "orders": 15, "order_pct": 0.0051387461459403904, "qty": 5.0, "qty_pct": 0.0013044612575006521}, {"dim": "私有云单品", "orders": 15, "order_pct": 0.0051387461459403904, "qty": 6.0, "qty_pct": 0.0015653535090007827}, {"dim": "WPS365私有云", "orders": 3, "order_pct": 0.0010277492291880781, "qty": 1.0, "qty_pct": 0.00026089225150013044}], "table_cat": [{"dim": "XC", "orders": 1582, "order_pct": 0.5419664268585132, "qty": 1982.0, "qty_pct": 0.5170884424732586}, {"dim": "数科", "orders": 907, "order_pct": 0.3107228502911956, "qty": 1554.0, "qty_pct": 0.4054265588312027}, {"dim": "非XC", "orders": 431, "order_pct": 0.1476533059266872, "qty": 297.0, "qty_pct": 0.07748499869553874}], "table_dept": [{"dept": "医疗西区", "owner": "司振飞", "orders": 206, "order_pct": 0.07057211373758136, "qty": 62.0, "qty_pct": 0.016175319593008088}, {"dept": "医疗东区", "owner": "司振飞", "orders": 203, "order_pct": 0.06954436450839328, "qty": 72.0, "qty_pct": 0.018784242108009393}, {"dept": "军工下沉销售组", "owner": "司振飞", "orders": 173, "order_pct": 0.05926687221651251, "qty": 24.0, "qty_pct": 0.006261414036003131}, {"dept": "医疗业务", "owner": "司振飞", "orders": 103, "order_pct": 0.03528605686879068, "qty": 87.0, "qty_pct": 0.02269762588051135}, {"dept": "医疗北区", "owner": "司振飞", "orders": 93, "order_pct": 0.03186022610483042, "qty": 61.0, "qty_pct": 0.015914427341507956}, {"dept": "医疗南区", "owner": "司振飞", "orders": 85, "order_pct": 0.029119561493662214, "qty": 30.0, "qty_pct": 0.007826767545003914}, {"dept": "军工总部销售组", "owner": "司振飞", "orders": 34, "order_pct": 0.011647824597464886, "qty": 5.0, "qty_pct": 0.0013044612575006521}, {"dept": "大客特种", "owner": "司振飞", "orders": 12, "order_pct": 0.0041109969167523125, "qty": 3.0, "qty_pct": 0.0007826767545003914}, {"dept": "教育销售西北组", "owner": "司振飞", "orders": 2, "order_pct": 0.0006851661527920521, "qty": 2.0, "qty_pct": 0.0005217845030002609}, {"dept": "教育销售东区二组", "owner": "司振飞", "orders": 1, "order_pct": 0.00034258307639602604, "qty": 0.0, "qty_pct": 0.0}, {"dept": "上海区", "owner": "杨伊波", "orders": 626, "order_pct": 0.2144570058239123, "qty": 638.0, "qty_pct": 0.16644925645708322}, {"dept": "内蒙古区", "owner": "杨伊波", "orders": 550, "order_pct": 0.1884206920178143, "qty": 1681.0, "qty_pct": 0.43855987477171926}, {"dept": "吉林区", "owner": "杨伊波", "orders": 217, "order_pct": 0.07434052757793765, "qty": 333.0, "qty_pct": 0.08687711974954344}, {"dept": "东北国企销售组", "owner": "杨伊波", "orders": 178, "order_pct": 0.06097978759849263, "qty": 55.0, "qty_pct": 0.014349073832507175}, {"dept": "黑龙江区", "owner": "杨伊波", "orders": 126, "order_pct": 0.04316546762589928, "qty": 582.0, "qty_pct": 0.15183929037307592}, {"dept": "辽宁区", "owner": "杨伊波", "orders": 117, "order_pct": 0.040082219938335044, "qty": 159.0, "qty_pct": 0.04148186798852074}, {"dept": "上海国企销售组", "owner": "杨伊波", "orders": 111, "order_pct": 0.03802672147995889, "qty": 18.0, "qty_pct": 0.004696060527002348}, {"dept": "上海金融销售组", "owner": "杨伊波", "orders": 48, "order_pct": 0.01644398766700925, "qty": 8.0, "qty_pct": 0.0020871380120010435}, {"dept": "东北金融销售组", "owner": "杨伊波", "orders": 33, "order_pct": 0.011305241521068859, "qty": 13.0, "qty_pct": 0.0033915992695016956}, {"dept": "消费销售东区组", "owner": "杨伊波", "orders": 1, "order_pct": 0.00034258307639602604, "qty": 0.0, "qty_pct": 0.0}]}, "小组6": {"kpi": {"orders_26": 3205, "qty_26": 4002.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1443, "orders_auto": 825, "auto_rate": 0.5717255717255717, "qty": 1982.0}, {"year": 2025, "month": 2, "orders": 804, "orders_auto": 501, "auto_rate": 0.6231343283582089, "qty": 1113.0}, {"year": 2025, "month": 3, "orders": 1413, "orders_auto": 904, "auto_rate": 0.6397735314932768, "qty": 2083.0}, {"year": 2025, "month": 4, "orders": 1382, "orders_auto": 762, "auto_rate": 0.5513748191027497, "qty": 2887.0}, {"year": 2025, "month": 5, "orders": 1063, "orders_auto": 597, "auto_rate": 0.561618062088429, "qty": 1525.0}, {"year": 2025, "month": 6, "orders": 1363, "orders_auto": 742, "auto_rate": 0.5443873807776962, "qty": 2427.0}, {"year": 2025, "month": 7, "orders": 1521, "orders_auto": 970, "auto_rate": 0.6377383300460223, "qty": 1588.0}, {"year": 2025, "month": 8, "orders": 1239, "orders_auto": 814, "auto_rate": 0.6569814366424536, "qty": 1366.0}, {"year": 2025, "month": 9, "orders": 1508, "orders_auto": 863, "auto_rate": 0.5722811671087533, "qty": 2030.0}, {"year": 2025, "month": 10, "orders": 1193, "orders_auto": 753, "auto_rate": 0.6311818943839062, "qty": 1246.0}, {"year": 2025, "month": 11, "orders": 1553, "orders_auto": 970, "auto_rate": 0.6245975531229878, "qty": 1959.0}, {"year": 2025, "month": 12, "orders": 2248, "orders_auto": 1159, "auto_rate": 0.5155693950177936, "qty": 3089.0}, {"year": 2026, "month": 1, "orders": 1303, "orders_auto": 707, "auto_rate": 0.5425940138142747, "qty": 1346.0}, {"year": 2026, "month": 2, "orders": 447, "orders_auto": 222, "auto_rate": 0.4966442953020134, "qty": 613.0}, {"year": 2026, "month": 3, "orders": 1318, "orders_auto": 777, "auto_rate": 0.5895295902883156, "qty": 1937.0}, {"year": 2026, "month": 4, "orders": 137, "orders_auto": 72, "auto_rate": 0.5255474452554745, "qty": 106.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 1778}, {"name": "人工审批过单", "value": 1427}], "donut_special": [{"name": "非特价订单", "value": 2756}, {"name": "特价订单", "value": 449}], "donut_direct": [{"name": "渠道订单", "value": 3200}, {"name": "直签订单", "value": 5}], "ship_hbar": [{"name": "线上发货+线下发货", "value": 2430}, {"name": "线上发货", "value": 696}, {"name": "线下发货", "value": 79}], "table_line": [{"dim": "信创端", "orders": 2333, "order_pct": 0.7279251170046802, "qty": 3709.0, "qty_pct": 0.9267866066966517}, {"dim": "私有云单品", "orders": 555, "order_pct": 0.1731669266770671, "qty": 92.0, "qty_pct": 0.022988505747126436}, {"dim": "WPS365公有云", "orders": 224, "order_pct": 0.06989079563182528, "qty": 114.0, "qty_pct": 0.02848575712143928}, {"dim": "Win端", "orders": 53, "order_pct": 0.016536661466458658, "qty": 52.0, "qty_pct": 0.012993503248375811}, {"dim": "其他软件", "orders": 38, "order_pct": 0.01185647425897036, "qty": 33.0, "qty_pct": 0.008245877061469266}, {"dim": "WPS365私有云", "orders": 5, "order_pct": 0.0015600624024961, "qty": 2.0, "qty_pct": 0.0004997501249375312}], "table_cat": [{"dim": "数科", "orders": 1242, "order_pct": 0.3875195007800312, "qty": 2160.0, "qty_pct": 0.5397301349325337}, {"dim": "XC", "orders": 1136, "order_pct": 0.3544461778471139, "qty": 1582.0, "qty_pct": 0.3953023488255872}, {"dim": "非XC", "orders": 827, "order_pct": 0.2580343213728549, "qty": 260.0, "qty_pct": 0.06496751624187906}], "table_dept": [{"dept": "商业生态组", "owner": "宋雨薇", "orders": 627, "order_pct": 0.19563182527301093, "qty": 157.0, "qty_pct": 0.039230384807596205}, {"dept": "部委一组", "owner": "宋雨薇", "orders": 217, "order_pct": 0.06770670826833074, "qty": 229.0, "qty_pct": 0.05722138930534733}, {"dept": "部委二组", "owner": "宋雨薇", "orders": 119, "order_pct": 0.03712948517940717, "qty": 118.0, "qty_pct": 0.02948525737131434}, {"dept": "战略伙伴组", "owner": "宋雨薇", "orders": 3, "order_pct": 0.00093603744149766, "qty": 0.0, "qty_pct": 0.0}, {"dept": "云南区", "owner": "钱明月", "orders": 803, "order_pct": 0.25054602184087366, "qty": 1325.0, "qty_pct": 0.33108445777111445}, {"dept": "重庆区", "owner": "钱明月", "orders": 445, "order_pct": 0.13884555382215288, "qty": 627.0, "qty_pct": 0.15667166416791603}, {"dept": "广东区", "owner": "钱明月", "orders": 367, "order_pct": 0.11450858034321373, "qty": 387.0, "qty_pct": 0.0967016491754123}, {"dept": "广西区", "owner": "钱明月", "orders": 237, "order_pct": 0.07394695787831514, "qty": 336.0, "qty_pct": 0.08395802098950525}, {"dept": "海南区", "owner": "钱明月", "orders": 126, "order_pct": 0.039313572542901715, "qty": 131.0, "qty_pct": 0.032733633183408294}, {"dept": "福建区", "owner": "钱明月", "orders": 68, "order_pct": 0.021216848673946957, "qty": 653.0, "qty_pct": 0.16316841579210395}, {"dept": "华北国企销售组", "owner": "钱明月", "orders": 56, "order_pct": 0.01747269890795632, "qty": 14.0, "qty_pct": 0.0034982508745627187}, {"dept": "华北金融销售组", "owner": "钱明月", "orders": 18, "order_pct": 0.005616224648985959, "qty": 8.0, "qty_pct": 0.001999000499750125}, {"dept": "大制造一销售东区组", "owner": "钱明月", "orders": 18, "order_pct": 0.005616224648985959, "qty": 4.0, "qty_pct": 0.0009995002498750624}, {"dept": "大制造二销售东区组", "owner": "钱明月", "orders": 15, "order_pct": 0.0046801872074883, "qty": 0.0, "qty_pct": 0.0}, {"dept": "消费销售东区组", "owner": "钱明月", "orders": 13, "order_pct": 0.004056162246489859, "qty": 0.0, "qty_pct": 0.0}, {"dept": "民企业务部（L3）", "owner": "钱明月", "orders": 12, "order_pct": 0.00374414976599064, "qty": 0.0, "qty_pct": 0.0}, {"dept": "大制造一销售南区组", "owner": "钱明月", "orders": 10, "order_pct": 0.0031201248049922, "qty": 0.0, "qty_pct": 0.0}, {"dept": "大制造一销售北区组", "owner": "钱明月", "orders": 9, "order_pct": 0.0028081123244929796, "qty": 1.0, "qty_pct": 0.0002498750624687656}, {"dept": "大制造二销售北区组", "owner": "钱明月", "orders": 9, "order_pct": 0.0028081123244929796, "qty": 1.0, "qty_pct": 0.0002498750624687656}, {"dept": "大制造二销售南区组", "owner": "钱明月", "orders": 8, "order_pct": 0.0024960998439937598, "qty": 2.0, "qty_pct": 0.0004997501249375312}, {"dept": "政务大湾区", "owner": "钱明月", "orders": 7, "order_pct": 0.00218408736349454, "qty": 7.0, "qty_pct": 0.0017491254372813594}, {"dept": "民企协销组", "owner": "钱明月", "orders": 7, "order_pct": 0.00218408736349454, "qty": 0.0, "qty_pct": 0.0}, {"dept": "消费销售南区组", "owner": "钱明月", "orders": 7, "order_pct": 0.00218408736349454, "qty": 2.0, "qty_pct": 0.0004997501249375312}, {"dept": "消费销售北区组", "owner": "钱明月", "orders": 4, "order_pct": 0.0012480499219968799, "qty": 0.0, "qty_pct": 0.0}]}, "小组5": {"kpi": {"orders_26": 3231, "qty_26": 1418.0}, "monthly": [{"year": 2025, "month": 1, "orders": 1431, "orders_auto": 569, "auto_rate": 0.3976240391334731, "qty": 843.0}, {"year": 2025, "month": 2, "orders": 754, "orders_auto": 277, "auto_rate": 0.3673740053050398, "qty": 387.0}, {"year": 2025, "month": 3, "orders": 1306, "orders_auto": 495, "auto_rate": 0.3790199081163859, "qty": 771.0}, {"year": 2025, "month": 4, "orders": 1254, "orders_auto": 395, "auto_rate": 0.3149920255183413, "qty": 844.0}, {"year": 2025, "month": 5, "orders": 1010, "orders_auto": 190, "auto_rate": 0.18811881188118812, "qty": 1238.0}, {"year": 2025, "month": 6, "orders": 1258, "orders_auto": 367, "auto_rate": 0.2917329093799682, "qty": 1122.0}, {"year": 2025, "month": 7, "orders": 1286, "orders_auto": 619, "auto_rate": 0.4813374805598756, "qty": 1479.0}, {"year": 2025, "month": 8, "orders": 1248, "orders_auto": 551, "auto_rate": 0.44150641025641024, "qty": 1557.0}, {"year": 2025, "month": 9, "orders": 1566, "orders_auto": 778, "auto_rate": 0.49680715197956576, "qty": 4041.0}, {"year": 2025, "month": 10, "orders": 1218, "orders_auto": 623, "auto_rate": 0.5114942528735632, "qty": 1636.0}, {"year": 2025, "month": 11, "orders": 1822, "orders_auto": 965, "auto_rate": 0.5296377607025247, "qty": 1333.0}, {"year": 2025, "month": 12, "orders": 2556, "orders_auto": 1199, "auto_rate": 0.4690923317683881, "qty": 1154.0}, {"year": 2026, "month": 1, "orders": 1468, "orders_auto": 796, "auto_rate": 0.5422343324250681, "qty": 660.0}, {"year": 2026, "month": 2, "orders": 513, "orders_auto": 284, "auto_rate": 0.5536062378167641, "qty": 300.0}, {"year": 2026, "month": 3, "orders": 1090, "orders_auto": 669, "auto_rate": 0.6137614678899083, "qty": 414.0}, {"year": 2026, "month": 4, "orders": 160, "orders_auto": 109, "auto_rate": 0.68125, "qty": 44.0}, {"year": 2026, "month": 5, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 6, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 7, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 8, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 9, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 10, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 11, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}, {"year": 2026, "month": 12, "orders": 0, "orders_auto": 0, "auto_rate": 0.0, "qty": 0.0}], "donut_pass": [{"name": "自动过单", "value": 1858}, {"name": "人工审批过单", "value": 1373}], "donut_special": [{"name": "非特价订单", "value": 2933}, {"name": "特价订单", "value": 298}], "donut_direct": [{"name": "渠道订单", "value": 3202}, {"name": "直签订单", "value": 29}], "ship_hbar": [{"name": "线上发货", "value": 2195}, {"name": "线上发货+线下发货", "value": 905}, {"name": "线下发货", "value": 138}], "table_line": [{"dim": "信创端", "orders": 2275, "order_pct": 0.7041163726400496, "qty": 969.0, "qty_pct": 0.6833568406205924}, {"dim": "WPS365公有云", "orders": 786, "order_pct": 0.24326833797585887, "qty": 420.0, "qty_pct": 0.29619181946403383}, {"dim": "私有云单品", "orders": 81, "order_pct": 0.025069637883008356, "qty": 13.0, "qty_pct": 0.009167842031029619}, {"dim": "Win端", "orders": 69, "order_pct": 0.02135561745589601, "qty": 8.0, "qty_pct": 0.005641748942172073}, {"dim": "WPS365私有云", "orders": 17, "order_pct": 0.005261528938409161, "qty": 3.0, "qty_pct": 0.0021156558533145277}, {"dim": "其他软件", "orders": 9, "order_pct": 0.002785515320334262, "qty": 5.0, "qty_pct": 0.003526093088857546}], "table_cat": [{"dim": "XC", "orders": 1675, "order_pct": 0.5184153512844321, "qty": 698.0, "qty_pct": 0.4922425952045134}, {"dim": "非XC", "orders": 952, "order_pct": 0.29464562055091303, "qty": 445.0, "qty_pct": 0.3138222849083216}, {"dim": "数科", "orders": 604, "order_pct": 0.1869390281646549, "qty": 275.0, "qty_pct": 0.19393511988716503}], "table_dept": [{"dept": "央企二下沉销售组", "owner": "王永静", "orders": 199, "order_pct": 0.061590838749613123, "qty": 43.0, "qty_pct": 0.030324400564174896}, {"dept": "央企一下沉销售组", "owner": "王永静", "orders": 139, "order_pct": 0.043020736614051376, "qty": 18.0, "qty_pct": 0.012693935119887164}, {"dept": "央企二总部销售组", "owner": "王永静", "orders": 103, "order_pct": 0.03187867533271433, "qty": 11.0, "qty_pct": 0.007757404795486601}, {"dept": "石油石化下沉销售组", "owner": "王永静", "orders": 92, "order_pct": 0.02847415660786134, "qty": 10.0, "qty_pct": 0.007052186177715092}, {"dept": "大客金融销售组", "owner": "王永静", "orders": 77, "order_pct": 0.023831631073970908, "qty": 17.0, "qty_pct": 0.011988716502115656}, {"dept": "运营商总部销售组", "owner": "王永静", "orders": 61, "order_pct": 0.01887960383782111, "qty": 16.0, "qty_pct": 0.011283497884344146}, {"dept": "大客能源总部销售组", "owner": "王永静", "orders": 48, "order_pct": 0.014856081708449397, "qty": 4.0, "qty_pct": 0.0028208744710860366}, {"dept": "电力行业下沉销售组", "owner": "王永静", "orders": 23, "order_pct": 0.007118539151965335, "qty": 8.0, "qty_pct": 0.005641748942172073}, {"dept": "央企一铁路销售组", "owner": "王永静", "orders": 19, "order_pct": 0.005880532342927886, "qty": 4.0, "qty_pct": 0.0028208744710860366}, {"dept": "运营商下沉销售组", "owner": "王永静", "orders": 13, "order_pct": 0.004023522129371711, "qty": 10.0, "qty_pct": 0.007052186177715092}, {"dept": "大客运营商", "owner": "王永静", "orders": 10, "order_pct": 0.0030950170225936243, "qty": 4.0, "qty_pct": 0.0028208744710860366}, {"dept": "大客金融", "owner": "王永静", "orders": 7, "order_pct": 0.002166511915815537, "qty": 0.0, "qty_pct": 0.0}, {"dept": "央企一", "owner": "王永静", "orders": 5, "order_pct": 0.0015475085112968121, "qty": 0.0, "qty_pct": 0.0}, {"dept": "大客能源", "owner": "王永静", "orders": 1, "order_pct": 0.00030950170225936243, "qty": 0.0, "qty_pct": 0.0}, {"dept": "华南国企销售一组", "owner": "盛爽", "orders": 681, "order_pct": 0.2107706592386258, "qty": 106.0, "qty_pct": 0.07475317348377997}, {"dept": "华东国企销售组", "owner": "盛爽", "orders": 638, "order_pct": 0.19746208604147322, "qty": 365.0, "qty_pct": 0.25740479548660083}, {"dept": "河南区", "owner": "盛爽", "orders": 356, "order_pct": 0.11018260600433302, "qty": 450.0, "qty_pct": 0.31734837799717913}, {"dept": "江西区", "owner": "盛爽", "orders": 237, "order_pct": 0.0733519034354689, "qty": 237.0, "qty_pct": 0.16713681241184766}, {"dept": "华中国企销售一组", "owner": "盛爽", "orders": 148, "order_pct": 0.04580625193438564, "qty": 4.0, "qty_pct": 0.0028208744710860366}, {"dept": "江苏国企销售组", "owner": "盛爽", "orders": 101, "order_pct": 0.031259671928195606, "qty": 39.0, "qty_pct": 0.027503526093088856}, {"dept": "华南国企销售二组", "owner": "盛爽", "orders": 83, "order_pct": 0.02568864128752708, "qty": 25.0, "qty_pct": 0.01763046544428773}, {"dept": "华中国企销售二组", "owner": "盛爽", "orders": 60, "order_pct": 0.018570102135561744, "qty": 12.0, "qty_pct": 0.00846262341325811}, {"dept": "华南金融销售组", "owner": "盛爽", "orders": 56, "order_pct": 0.017332095326524296, "qty": 11.0, "qty_pct": 0.007757404795486601}, {"dept": "华东金融销售组", "owner": "盛爽", "orders": 38, "order_pct": 0.011761064685855771, "qty": 16.0, "qty_pct": 0.011283497884344146}, {"dept": "华中金融销售组", "owner": "盛爽", "orders": 27, "order_pct": 0.008356545961002786, "qty": 3.0, "qty_pct": 0.0021156558533145277}, {"dept": "江苏金融销售组", "owner": "盛爽", "orders": 9, "order_pct": 0.002785515320334262, "qty": 5.0, "qty_pct": 0.003526093088857546}]}};
+    const TEAMS = ["小组3", "小组1", "小组4", "其他", "小组2", "小组6", "小组5"];
+    const DEFAULT_TEAM = "小组3";
+
+    const colors = [
+      "#1e40af","#3b82f6","#0ea5e9","#06b6d4","#14b8a6",
+      "#22c55e","#84cc16","#eab308","#f97316","#ef4444","#a855f7","#ec4899"
+    ];
+
+    let charts = {};
+
+    function fmtPct(x) {
+      return (x * 100).toFixed(2) + "%";
+    }
+    function fmtInt(x) {
+      return Math.round(x).toLocaleString("zh-CN");
+    }
+
+    function renderKpi(k) {
+      document.getElementById("kpi").innerHTML = `
+        <div class="kpi"><div class="v">${fmtInt(k.orders_26)}</div><div class="l">2026年 总单量（去重）</div></div>
+        <div class="kpi"><div class="v">${fmtInt(k.qty_26)}</div><div class="l">2026年 总备货量</div></div>
+      `;
+    }
+
+    function destroyChart(id) {
+      if (charts[id]) { charts[id].destroy(); charts[id] = null; }
+    }
+
+    function donut(canvasId, items) {
+      destroyChart(canvasId);
+      const el = document.getElementById(canvasId);
+      const labels = items.map(i => i.name);
+      const data = items.map(i => i.value);
+      const sumVal = data.reduce((a,b)=>a+b,0);
+      charts[canvasId] = new Chart(el, {
+        type: "doughnut",
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors,
+            borderWidth: 1,
+            borderColor: "#fff"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            datalabels: {
+              display: true,
+              color: "#fff",
+              textStrokeColor: "rgba(0,0,0,0.35)",
+              textStrokeWidth: 2,
+              font: { size: 10, weight: "600" },
+              formatter: (value) => {
+                const p = sumVal ? (value / sumVal * 100).toFixed(1) : "0";
+                return value + "\n" + p + "%";
+              },
+            },
+            legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label(ctx) {
+                  const sum = ctx.dataset.data.reduce((a,b)=>a+b,0);
+                  const p = sum ? (ctx.parsed / sum * 100).toFixed(1) : 0;
+                  return ctx.label + ": " + ctx.parsed + " (" + p + "%)";
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function hbarShip(items) {
+      destroyChart("ship");
+      const el = document.getElementById("chartShip");
+      const labels = items.map(i => i.name);
+      const data = items.map(i => i.value);
+      const sumVal = data.reduce((a,b)=>a+b,0);
+      charts["ship"] = new Chart(el, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "单量",
+            data,
+            backgroundColor: "#3b82f6",
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            datalabels: {
+              display: true,
+              anchor: "end",
+              align: "start",
+              offset: 6,
+              color: "#334155",
+              font: { size: 11, weight: "600" },
+              formatter: (value) => {
+                const p = sumVal ? (value / sumVal * 100).toFixed(1) : "0";
+                return value + "  (" + p + "%)";
+              },
+            },
+          },
+          scales: {
+            x: { beginAtZero: true, ticks: { precision: 0 } }
+          }
+        }
+      });
+    }
+
+    function trendChart(monthly) {
+      destroyChart("trend");
+      const months = Array.from({length:12}, (_,i)=>i+1);
+      const o25 = months.map(m => {
+        const r = monthly.find(x => x.year===2025 && x.month===m);
+        return r ? r.orders : 0;
+      });
+      const o26 = months.map(m => {
+        const r = monthly.find(x => x.year===2026 && x.month===m);
+        return r ? r.orders : 0;
+      });
+      const q25 = months.map(m => {
+        const r = monthly.find(x => x.year===2025 && x.month===m);
+        return r ? r.qty : 0;
+      });
+      const q26 = months.map(m => {
+        const r = monthly.find(x => x.year===2026 && x.month===m);
+        return r ? r.qty : 0;
+      });
+      const labels = months.map(m => m + "月");
+      const el = document.getElementById("chartTrend");
+      charts["trend"] = new Chart(el, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              type: "bar",
+              label: "2025 单量",
+              data: o25,
+              yAxisID: "y",
+              backgroundColor: "rgba(37, 99, 235, 0.82)",
+              borderColor: "#1d4ed8",
+              borderWidth: 1,
+              order: 2,
+            },
+            {
+              type: "bar",
+              label: "2026 单量",
+              data: o26,
+              yAxisID: "y",
+              backgroundColor: "rgba(234, 88, 12, 0.82)",
+              borderColor: "#c2410c",
+              borderWidth: 1,
+              order: 2,
+            },
+            {
+              type: "line",
+              label: "2025 备货量",
+              data: q25,
+              yAxisID: "y1",
+              borderColor: "#0284c7",
+              backgroundColor: "rgba(2,132,199,0.08)",
+              tension: 0.2,
+              fill: false,
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointBackgroundColor: "#0284c7",
+              order: 0,
+            },
+            {
+              type: "line",
+              label: "2026 备货量",
+              data: q26,
+              yAxisID: "y1",
+              borderColor: "#b45309",
+              backgroundColor: "rgba(180,83,9,0.08)",
+              tension: 0.2,
+              fill: false,
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointBackgroundColor: "#d97706",
+              borderDash: [6, 4],
+              order: 0,
+            },
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          scales: {
+            y: {
+              type: "linear",
+              position: "left",
+              title: { display: true, text: "单量（柱形 · 订单去重）" },
+              beginAtZero: true,
+              ticks: { precision: 0 }
+            },
+            y1: {
+              type: "linear",
+              position: "right",
+              title: { display: true, text: "备货量（折线 · 明细求和）" },
+              beginAtZero: true,
+              grid: { drawOnChartArea: false }
+            },
+            x: {
+              ticks: { maxRotation: 0 },
+              stacked: false,
+            }
+          },
+          plugins: {
+            legend: { position: "bottom" },
+            datalabels: { display: false },
+          }
+        }
+      });
+    }
+
+    /** 月度自动过单率：Y 为 0～100%，当月无单则不连线（null） */
+    function autoRateChart(monthly) {
+      destroyChart("autoRate");
+      const months = Array.from({length:12}, (_,i)=>i+1);
+      const labels = months.map(m => m + "月");
+      const ar25 = months.map(m => {
+        const r = monthly.find(x => x.year===2025 && x.month===m);
+        if (!r || !r.orders) return null;
+        return r.auto_rate;
+      });
+      const ar26 = months.map(m => {
+        const r = monthly.find(x => x.year===2026 && x.month===m);
+        if (!r || !r.orders) return null;
+        return r.auto_rate;
+      });
+      const el = document.getElementById("chartAutoRate");
+      charts["autoRate"] = new Chart(el, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "2025 自动过单率",
+              data: ar25,
+              borderColor: "#2563eb",
+              backgroundColor: "rgba(37,99,235,0.12)",
+              tension: 0.2,
+              spanGaps: false,
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointBackgroundColor: "#2563eb",
+              yAxisID: "y",
+            },
+            {
+              label: "2026 自动过单率",
+              data: ar26,
+              borderColor: "#ea580c",
+              backgroundColor: "rgba(234,88,12,0.1)",
+              tension: 0.2,
+              spanGaps: false,
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointBackgroundColor: "#ea580c",
+              borderDash: [5, 4],
+              yAxisID: "y",
+            },
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          scales: {
+            y: {
+              type: "linear",
+              position: "left",
+              min: 0,
+              max: 1,
+              title: { display: true, text: "自动过单率" },
+              ticks: {
+                callback: (v) => Math.round(v * 100) + "%",
+              },
+            },
+            x: { ticks: { maxRotation: 0 } },
+          },
+          plugins: {
+            legend: { position: "bottom" },
+            datalabels: {
+              display: (ctx) => {
+                const y = ctx.parsed && ctx.parsed.y;
+                return y != null && !isNaN(y);
+              },
+              color: "#334155",
+              font: { size: 9 },
+              formatter: (v, ctx) => {
+                const y = ctx.parsed && ctx.parsed.y;
+                if (y == null || isNaN(y)) return "";
+                return (Math.round(Number(y) * 1000) / 10).toFixed(1) + "%";
+              },
+            },
+            tooltip: {
+              callbacks: {
+                label(ctx) {
+                  const v = ctx.parsed.y;
+                  if (v == null) return ctx.dataset.label + ": —";
+                  return ctx.dataset.label + ": " + (v * 100).toFixed(2) + "%";
+                }
+              }
+            },
+          }
+        }
+      });
+    }
+
+    /** 末级部门：同一负责人组内归一化；每人一套色相（HSL），单量/备货占比用同色系不同色相偏移 */
+    function fillDeptTableHeat(rows) {
+      const maxByOwner = {};
+      for (const r of rows) {
+        const key = String(r.owner);
+        if (!maxByOwner[key]) maxByOwner[key] = { op: 0, qp: 0 };
+        maxByOwner[key].op = Math.max(maxByOwner[key].op, r.order_pct);
+        maxByOwner[key].qp = Math.max(maxByOwner[key].qp, r.qty_pct);
+      }
+      const owners = [...new Set(rows.map(r => String(r.owner)))].sort();
+      const hueByOwner = {};
+      const golden = 137.508;
+      owners.forEach((o, i) => { hueByOwner[o] = (i * golden) % 360; });
+      function heatOwner(pct, maxv, owner, kind) {
+        if (maxv <= 0 || pct == null) return "";
+        const t = Math.min(1, pct / maxv);
+        const a = 0.16 + 0.5 * t;
+        const base = hueByOwner[String(owner)] != null ? hueByOwner[String(owner)] : 210;
+        const h = kind === "qty" ? (base + 42) % 360 : base;
+        const s = kind === "qty" ? 58 : 68;
+        const l = 44;
+        return "background-color:hsla(" + h + "," + s + "%," + l + "%," + a + ");";
+      }
+      const thead = "<tr><th>末级部门</th><th>负责人（审核商务）</th><th class=\"num\">26年单量</th>"
+        + "<th class=\"num\">26年单量占比</th><th class=\"num\">26年备货量</th><th class=\"num\">26年备货量占比</th></tr>";
+      let totO = 0, totQ = 0;
+      for (const r of rows) {
+        totO += r.orders || 0;
+        totQ += r.qty || 0;
+      }
+      const bodyRows = rows.map(r => {
+        const m = maxByOwner[String(r.owner)] || { op: 0, qp: 0 };
+        const stOp = heatOwner(r.order_pct, m.op, r.owner, "ord");
+        const stQp = heatOwner(r.qty_pct, m.qp, r.owner, "qty");
+        return "<tr><td>" + (r.dept || "") + "</td><td>" + (r.owner || "") + "</td>"
+          + "<td class=\"num\">" + fmtInt(r.orders) + "</td>"
+          + "<td class=\"num\" style=\"" + stOp + "\">" + fmtPct(r.order_pct) + "</td>"
+          + "<td class=\"num\">" + fmtInt(r.qty) + "</td>"
+          + "<td class=\"num\" style=\"" + stQp + "\">" + fmtPct(r.qty_pct) + "</td></tr>";
+      }).join("");
+      const totalRow = "<tr class=\"tr-total\"><td class=\"slash-total\" colspan=\"2\"><strong>合计</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtInt(totO) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtPct(1) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtInt(totQ) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtPct(1) + "</strong></td></tr>";
+      const t = document.getElementById("tbDept");
+      t.querySelector("thead").innerHTML = thead;
+      t.querySelector("tbody").innerHTML = bodyRows + totalRow;
+    }
+
+    /** 产品条线/分类：26年单量占比列按表内最大值归一化着色（冷色系） */
+    function fillProductTableHeat(id, rows, dimLabel) {
+      const maxOp = rows.length ? Math.max(...rows.map(r => r.order_pct)) : 0;
+      function heatOp(pct) {
+        if (maxOp <= 0 || pct == null) return "";
+        const t = Math.min(1, pct / maxOp);
+        const a = 0.14 + 0.52 * t;
+        return "background-color:hsla(215,72%,38%," + a + ");";
+      }
+      const thead = "<tr><th>" + dimLabel + "</th><th class=\"num\">26年单量</th>"
+        + "<th class=\"num\">26年单量占比</th><th class=\"num\">26年备货量</th><th class=\"num\">26年备货量占比</th></tr>";
+      let sumO = 0, sumQ = 0;
+      for (const r of rows) {
+        sumO += r.orders || 0;
+        sumQ += r.qty || 0;
+      }
+      const bodyRows = rows.map(r => {
+        return "<tr><td>" + (r.dim || "") + "</td>"
+          + "<td class=\"num\">" + fmtInt(r.orders) + "</td>"
+          + "<td class=\"num\" style=\"" + heatOp(r.order_pct) + "\">" + fmtPct(r.order_pct) + "</td>"
+          + "<td class=\"num\">" + fmtInt(r.qty) + "</td>"
+          + "<td class=\"num\">" + fmtPct(r.qty_pct) + "</td></tr>";
+      }).join("");
+      const totalRow = "<tr class=\"tr-total\"><td class=\"slash-total\"><strong>合计</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtInt(sumO) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtPct(1) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtInt(sumQ) + "</strong></td>"
+        + "<td class=\"num\"><strong>" + fmtPct(1) + "</strong></td></tr>";
+      const t = document.getElementById(id);
+      t.querySelector("thead").innerHTML = thead;
+      t.querySelector("tbody").innerHTML = bodyRows + totalRow;
+    }
+
+    function render(team) {
+      const p = PAYLOAD[team];
+      if (!p) return;
+      renderKpi(p.kpi);
+      trendChart(p.monthly);
+      autoRateChart(p.monthly);
+      donut("d1", p.donut_pass);
+      donut("d2", p.donut_special);
+      donut("d3", p.donut_direct);
+      hbarShip(p.ship_hbar);
+      fillProductTableHeat("tbLine", p.table_line || [], "产品条线");
+      fillProductTableHeat("tbCat", p.table_cat || [], "产品分类");
+      fillDeptTableHeat(p.table_dept || []);
+    }
+
+    const sel = document.getElementById("team");
+    TEAMS.forEach(t => {
+      const o = document.createElement("option");
+      o.value = t;
+      o.textContent = t;
+      sel.appendChild(o);
+    });
+    sel.value = DEFAULT_TEAM in PAYLOAD ? DEFAULT_TEAM : TEAMS[0];
+    sel.addEventListener("change", () => render(sel.value));
+    render(sel.value);
+  </script>
+</body>
+</html>
